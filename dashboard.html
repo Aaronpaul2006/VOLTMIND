@@ -1,0 +1,817 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>VOLTMIND — EV Charging Controller</title>
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;500;600;700;800&family=JetBrains+Mono:wght@300;400;500&display=swap" rel="stylesheet"/>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.umd.min.js"></script>
+<style>
+  :root {
+    --bg:       #07090f;
+    --bg2:      #0d1117;
+    --bg3:      #141a24;
+    --border:   #1e2a3a;
+    --accent:   #00e5ff;
+    --accent2:  #7b61ff;
+    --warn:     #ff6b35;
+    --ok:       #00d084;
+    --text:     #e8f0fe;
+    --muted:    #4a6080;
+    --danger:   #ff3b5c;
+    --font:     'Syne', sans-serif;
+    --mono:     'JetBrains Mono', monospace;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font);
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* grid background */
+  body::before {
+    content: '';
+    position: fixed; inset: 0;
+    background-image:
+      linear-gradient(rgba(0,229,255,0.03) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(0,229,255,0.03) 1px, transparent 1px);
+    background-size: 40px 40px;
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  /* ── Header ── */
+  header {
+    position: relative; z-index: 10;
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 20px 32px;
+    border-bottom: 1px solid var(--border);
+    background: rgba(7,9,15,0.9);
+    backdrop-filter: blur(12px);
+  }
+
+  .logo {
+    display: flex; align-items: center; gap: 12px;
+  }
+
+  .logo-bolt {
+    width: 36px; height: 36px;
+    background: var(--accent);
+    clip-path: polygon(60% 0%, 100% 0%, 40% 50%, 80% 50%, 0% 100%, 30% 55%, 0% 55%);
+    animation: pulse-bolt 2s ease-in-out infinite;
+  }
+
+  @keyframes pulse-bolt {
+    0%,100% { opacity: 1; }
+    50%      { opacity: 0.6; }
+  }
+
+  .logo h1 {
+    font-size: 22px; font-weight: 800;
+    letter-spacing: 0.12em;
+    color: var(--text);
+  }
+
+  .logo span { color: var(--accent); }
+
+  .header-status {
+    display: flex; align-items: center; gap: 8px;
+    font-family: var(--mono); font-size: 11px; color: var(--muted);
+  }
+
+  .status-dot {
+    width: 7px; height: 7px; border-radius: 50%;
+    background: var(--ok);
+    box-shadow: 0 0 8px var(--ok);
+    animation: blink 1.5s ease-in-out infinite;
+  }
+
+  @keyframes blink { 50% { opacity: 0.3; } }
+
+  .header-time {
+    font-family: var(--mono); font-size: 13px;
+    color: var(--accent); letter-spacing: 0.08em;
+  }
+
+  /* ── Main layout ── */
+  main {
+    position: relative; z-index: 1;
+    display: grid;
+    grid-template-columns: 1fr 380px;
+    grid-template-rows: auto auto 1fr;
+    gap: 20px;
+    padding: 24px 32px;
+    max-width: 1400px; margin: 0 auto;
+  }
+
+  /* ── Metric bar (top) ── */
+  .metrics {
+    grid-column: 1 / -1;
+    display: grid; grid-template-columns: repeat(4, 1fr);
+    gap: 16px;
+  }
+
+  .metric-card {
+    background: var(--bg2);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 20px 24px;
+    position: relative; overflow: hidden;
+    transition: border-color 0.3s;
+  }
+
+  .metric-card::after {
+    content: '';
+    position: absolute; top: 0; left: 0; right: 0;
+    height: 2px;
+    background: var(--accent-line, var(--accent));
+  }
+
+  .metric-card:hover { border-color: var(--accent); }
+
+  .metric-label {
+    font-family: var(--mono); font-size: 10px;
+    color: var(--muted); letter-spacing: 0.15em;
+    text-transform: uppercase; margin-bottom: 10px;
+  }
+
+  .metric-value {
+    font-size: 36px; font-weight: 800;
+    line-height: 1; letter-spacing: -0.02em;
+  }
+
+  .metric-sub {
+    font-family: var(--mono); font-size: 11px;
+    color: var(--muted); margin-top: 6px;
+  }
+
+  /* ── Chart panel ── */
+  .chart-panel {
+    background: var(--bg2);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 24px;
+  }
+
+  .panel-title {
+    font-size: 11px; font-weight: 600;
+    letter-spacing: 0.18em; text-transform: uppercase;
+    color: var(--muted); margin-bottom: 20px;
+    display: flex; align-items: center; gap: 10px;
+  }
+
+  .panel-title::before {
+    content: ''; display: block;
+    width: 16px; height: 2px;
+    background: var(--accent);
+  }
+
+  .chart-wrap {
+    position: relative; height: 220px;
+  }
+
+  /* ── Vehicle list ── */
+  .vehicles-panel {
+    background: var(--bg2);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 24px;
+    overflow-y: auto;
+    max-height: 520px;
+  }
+
+  .vehicle-card {
+    background: var(--bg3);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 16px;
+    margin-bottom: 12px;
+    transition: border-color 0.3s, transform 0.2s;
+    animation: slide-in 0.4s ease;
+  }
+
+  @keyframes slide-in {
+    from { opacity: 0; transform: translateX(20px); }
+    to   { opacity: 1; transform: translateX(0); }
+  }
+
+  .vehicle-card:hover { border-color: var(--accent2); }
+
+  .vehicle-card.emergency {
+    border-color: var(--warn);
+    box-shadow: 0 0 16px rgba(255,107,53,0.15);
+  }
+
+  .vehicle-header {
+    display: flex; align-items: center; justify-content: space-between;
+    margin-bottom: 12px;
+  }
+
+  .vehicle-id {
+    font-family: var(--mono); font-size: 13px; font-weight: 500;
+    color: var(--text);
+  }
+
+  .tier-badge {
+    font-family: var(--mono); font-size: 10px;
+    padding: 3px 8px; border-radius: 4px;
+    font-weight: 500; letter-spacing: 0.08em;
+  }
+
+  .tier-STANDARD  { background: rgba(74,96,128,0.3); color: var(--muted); }
+  .tier-PRIORITY  { background: rgba(123,97,255,0.2); color: var(--accent2); }
+  .tier-EMERGENCY { background: rgba(255,107,53,0.2); color: var(--warn); }
+
+  .soc-bar-wrap { margin-bottom: 10px; }
+
+  .soc-label {
+    display: flex; justify-content: space-between;
+    font-family: var(--mono); font-size: 10px;
+    color: var(--muted); margin-bottom: 5px;
+  }
+
+  .soc-bar {
+    height: 6px; background: var(--border);
+    border-radius: 3px; overflow: hidden;
+  }
+
+  .soc-fill {
+    height: 100%; border-radius: 3px;
+    transition: width 0.8s ease;
+  }
+
+  .vehicle-meta {
+    display: flex; gap: 12px;
+    font-family: var(--mono); font-size: 10px; color: var(--muted);
+  }
+
+  .vehicle-meta span { color: var(--text); }
+
+  /* ── Register form ── */
+  .form-panel {
+    background: var(--bg2);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 24px;
+  }
+
+  .form-grid {
+    display: grid; grid-template-columns: 1fr 1fr;
+    gap: 12px; margin-bottom: 12px;
+  }
+
+  .form-group { display: flex; flex-direction: column; gap: 6px; }
+  .form-group.full { grid-column: 1 / -1; }
+
+  label {
+    font-family: var(--mono); font-size: 10px;
+    color: var(--muted); letter-spacing: 0.12em;
+    text-transform: uppercase;
+  }
+
+  input, select {
+    background: var(--bg3);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    color: var(--text);
+    font-family: var(--mono); font-size: 13px;
+    padding: 10px 12px;
+    outline: none;
+    transition: border-color 0.2s;
+    width: 100%;
+  }
+
+  input:focus, select:focus { border-color: var(--accent); }
+  select option { background: var(--bg2); }
+
+  .btn {
+    width: 100%; padding: 13px;
+    font-family: var(--font); font-size: 13px;
+    font-weight: 700; letter-spacing: 0.12em;
+    text-transform: uppercase; border: none;
+    border-radius: 8px; cursor: pointer;
+    transition: all 0.2s;
+  }
+
+  .btn-primary {
+    background: var(--accent); color: var(--bg);
+    margin-bottom: 8px;
+  }
+  .btn-primary:hover { filter: brightness(1.15); transform: translateY(-1px); }
+
+  .btn-emergency {
+    background: transparent;
+    border: 1px solid var(--warn);
+    color: var(--warn);
+  }
+  .btn-emergency:hover {
+    background: rgba(255,107,53,0.1);
+    box-shadow: 0 0 20px rgba(255,107,53,0.2);
+  }
+
+  /* ── AI decision box ── */
+  .ai-panel {
+    grid-column: 1 / -1;
+    background: var(--bg2);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 20px 24px;
+    display: flex; align-items: flex-start; gap: 16px;
+  }
+
+  .ai-icon {
+    width: 36px; height: 36px; flex-shrink: 0;
+    background: linear-gradient(135deg, var(--accent2), var(--accent));
+    border-radius: 8px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 18px;
+  }
+
+  .ai-content { flex: 1; }
+
+  .ai-label {
+    font-family: var(--mono); font-size: 10px;
+    color: var(--muted); letter-spacing: 0.15em;
+    text-transform: uppercase; margin-bottom: 6px;
+  }
+
+  .ai-text {
+    font-size: 14px; color: var(--text); line-height: 1.6;
+  }
+
+  .risk-badge {
+    display: inline-block; margin-left: 10px;
+    font-family: var(--mono); font-size: 10px;
+    padding: 2px 8px; border-radius: 4px;
+    font-weight: 600; letter-spacing: 0.08em;
+  }
+
+  .risk-LOW      { background: rgba(0,208,132,0.15); color: var(--ok); }
+  .risk-MEDIUM   { background: rgba(255,229,0,0.12); color: #ffe500; }
+  .risk-HIGH     { background: rgba(255,107,53,0.15); color: var(--warn); }
+  .risk-CRITICAL { background: rgba(255,59,92,0.2);  color: var(--danger); }
+
+  /* ── Load meter arc ── */
+  .load-meter { text-align: center; padding: 8px 0; }
+
+  .arc-wrap {
+    position: relative; display: inline-block;
+    width: 140px; height: 80px; overflow: hidden;
+  }
+
+  .arc-wrap svg { width: 140px; height: 140px; margin-top: -60px; }
+
+  .arc-value {
+    position: absolute; bottom: 0; left: 50%;
+    transform: translateX(-50%);
+    font-size: 28px; font-weight: 800; line-height: 1;
+    letter-spacing: -0.02em;
+  }
+
+  .arc-unit {
+    font-family: var(--mono); font-size: 10px;
+    color: var(--muted); margin-top: 4px;
+  }
+
+  /* ── Scrollbar ── */
+  ::-webkit-scrollbar { width: 4px; }
+  ::-webkit-scrollbar-track { background: var(--bg2); }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+  /* ── Toast ── */
+  .toast {
+    position: fixed; bottom: 24px; right: 24px;
+    background: var(--bg3); border: 1px solid var(--border);
+    border-radius: 10px; padding: 14px 18px;
+    font-family: var(--mono); font-size: 12px;
+    color: var(--text); z-index: 100;
+    transform: translateY(80px); opacity: 0;
+    transition: all 0.3s ease;
+    max-width: 320px;
+  }
+
+  .toast.show { transform: translateY(0); opacity: 1; }
+  .toast.ok   { border-color: var(--ok); }
+  .toast.warn { border-color: var(--warn); }
+
+  /* ── Alerts ── */
+  .alerts { grid-column: 1 / -1; }
+  .alert-item {
+    background: rgba(255,59,92,0.08);
+    border: 1px solid rgba(255,59,92,0.3);
+    border-radius: 8px; padding: 10px 16px;
+    font-family: var(--mono); font-size: 12px;
+    color: var(--danger); margin-bottom: 8px;
+    display: flex; align-items: center; gap: 8px;
+  }
+
+  .alert-item::before { content: '!'; font-weight: 700; }
+
+  @media (max-width: 900px) {
+    main { grid-template-columns: 1fr; }
+    .metrics { grid-template-columns: repeat(2, 1fr); }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">
+    <div class="logo-bolt"></div>
+    <h1>VOLT<span>MIND</span></h1>
+  </div>
+  <div class="header-status">
+    <div class="status-dot"></div>
+    <span id="conn-status">SYSTEM ONLINE</span>
+  </div>
+  <div class="header-time" id="clock">--:--:--</div>
+</header>
+
+<main>
+
+  <!-- Metric bar -->
+  <div class="metrics">
+    <div class="metric-card" style="--accent-line: var(--accent)">
+      <div class="metric-label">Grid Load</div>
+      <div class="metric-value" id="m-load" style="color: var(--accent)">0%</div>
+      <div class="metric-sub" id="m-load-kw">0 / 100 kW</div>
+    </div>
+    <div class="metric-card" style="--accent-line: var(--ok)">
+      <div class="metric-label">Vehicles</div>
+      <div class="metric-value" id="m-vehicles" style="color: var(--ok)">0</div>
+      <div class="metric-sub">connected</div>
+    </div>
+    <div class="metric-card" style="--accent-line: var(--accent2)">
+      <div class="metric-label">Risk Level</div>
+      <div class="metric-value" id="m-risk" style="font-size:24px; color: var(--ok)">LOW</div>
+      <div class="metric-sub" id="m-risk-sub">all systems nominal</div>
+    </div>
+    <div class="metric-card" style="--accent-line: var(--warn)">
+      <div class="metric-label">Headroom</div>
+      <div class="metric-value" id="m-headroom" style="color: var(--warn)">100</div>
+      <div class="metric-sub" id="m-headroom-sub">kW available</div>
+    </div>
+  </div>
+
+  <!-- Chart -->
+  <div class="chart-panel">
+    <div class="panel-title">Grid load history</div>
+    <div class="chart-wrap">
+      <canvas id="loadChart"></canvas>
+    </div>
+  </div>
+
+  <!-- Right col: vehicles + form -->
+  <div style="display:flex; flex-direction:column; gap:20px;">
+
+    <!-- Vehicle list -->
+    <div class="vehicles-panel">
+      <div class="panel-title">Active charging sessions</div>
+      <div id="vehicle-list">
+        <div style="color:var(--muted); font-family:var(--mono); font-size:12px; text-align:center; padding:20px 0;">
+          No vehicles connected
+        </div>
+      </div>
+    </div>
+
+    <!-- Register form -->
+    <div class="form-panel">
+      <div class="panel-title">Register EV</div>
+      <div class="form-grid">
+        <div class="form-group">
+          <label>Vehicle ID</label>
+          <input id="f-id" type="text" placeholder="EV-001" value="EV-001"/>
+        </div>
+        <div class="form-group">
+          <label>User Tier</label>
+          <select id="f-tier">
+            <option value="STANDARD">Standard</option>
+            <option value="PRIORITY">Priority</option>
+            <option value="EMERGENCY">Emergency</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>Battery now %</label>
+          <input id="f-soc" type="number" min="1" max="99" value="20"/>
+        </div>
+        <div class="form-group">
+          <label>Target %</label>
+          <input id="f-target" type="number" min="10" max="100" value="80"/>
+        </div>
+        <div class="form-group">
+          <label>Max kW</label>
+          <input id="f-kw" type="number" min="1" max="50" value="11"/>
+        </div>
+        <div class="form-group">
+          <label>Departs in (hrs)</label>
+          <input id="f-hours" type="number" min="0.5" max="24" step="0.5" value="6"/>
+        </div>
+      </div>
+      <button class="btn btn-primary" onclick="connectVehicle()">Connect Vehicle</button>
+      <button class="btn btn-emergency" onclick="triggerEmergency()">Emergency Override</button>
+    </div>
+
+  </div>
+
+  <!-- AI decision -->
+  <div class="ai-panel">
+    <div class="ai-icon">V</div>
+    <div class="ai-content">
+      <div class="ai-label">VOLTMIND AI Assessment</div>
+      <div class="ai-text" id="ai-text">
+        System initialised. Waiting for vehicles to connect.
+        <span class="risk-badge risk-LOW">LOW</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Alerts -->
+  <div class="alerts" id="alerts-box"></div>
+
+</main>
+
+<!-- Toast -->
+<div class="toast" id="toast"></div>
+
+<script>
+const API = 'http://localhost:8000';
+
+/* ── Clock ── */
+function tick() {
+  document.getElementById('clock').textContent =
+    new Date().toLocaleTimeString('en-GB', {hour12: false});
+}
+setInterval(tick, 1000); tick();
+
+/* ── Chart setup ── */
+const MAX_POINTS = 30;
+const labels = Array(MAX_POINTS).fill('');
+const loadData = Array(MAX_POINTS).fill(0);
+const safeLimit = Array(MAX_POINTS).fill(80);
+
+const ctx = document.getElementById('loadChart').getContext('2d');
+const chart = new Chart(ctx, {
+  type: 'line',
+  data: {
+    labels,
+    datasets: [
+      {
+        label: 'Grid Load %',
+        data: loadData,
+        borderColor: '#00e5ff',
+        backgroundColor: 'rgba(0,229,255,0.06)',
+        borderWidth: 2,
+        pointRadius: 0,
+        tension: 0.4,
+        fill: true,
+      },
+      {
+        label: 'Safe Limit',
+        data: safeLimit,
+        borderColor: 'rgba(255,107,53,0.4)',
+        borderWidth: 1,
+        borderDash: [4, 4],
+        pointRadius: 0,
+        tension: 0,
+        fill: false,
+      },
+    ],
+  },
+  options: {
+    responsive: true, maintainAspectRatio: false,
+    animation: { duration: 400 },
+    plugins: { legend: { display: false } },
+    scales: {
+      x: { display: false },
+      y: {
+        min: 0, max: 110,
+        grid: { color: 'rgba(30,42,58,0.8)' },
+        ticks: {
+          color: '#4a6080',
+          font: { family: 'JetBrains Mono', size: 10 },
+          callback: v => v + '%',
+        },
+      },
+    },
+  },
+});
+
+function pushLoad(pct) {
+  loadData.push(Math.round(pct));
+  loadData.shift();
+  labels.push('');
+  labels.shift();
+  chart.update('none');
+}
+
+/* ── Fetch status ── */
+async function fetchStatus() {
+  try {
+    const r = await fetch(API + '/status');
+    if (!r.ok) throw new Error('not ok');
+    const d = await r.json();
+    updateDashboard(d);
+    document.getElementById('conn-status').textContent = 'SYSTEM ONLINE';
+  } catch {
+    document.getElementById('conn-status').textContent = 'API OFFLINE — DEMO MODE';
+    simulateDemoData();
+  }
+}
+
+/* ── Demo simulation (when backend is not running) ── */
+let demoVehicles = [];
+let demoLoad = 0;
+
+function simulateDemoData() {
+  if (demoVehicles.length === 0) {
+    demoVehicles = [
+      { vehicle_id:'EV-001', user_tier:'STANDARD',
+        current_soc:25, target_soc:80, current_charge_kw:11, status:'charging' },
+      { vehicle_id:'AMBULANCE-01', user_tier:'EMERGENCY',
+        current_soc:50, target_soc:100, current_charge_kw:22, status:'charging' },
+    ];
+  }
+  demoVehicles.forEach(v => {
+    v.current_soc = Math.min(v.target_soc, v.current_soc + 0.3);
+    if (v.current_soc >= v.target_soc) v.status = 'complete';
+  });
+  demoLoad = demoVehicles.reduce((a,v) => a + v.current_charge_kw, 0);
+  const loadPct = Math.round((demoLoad / 100) * 100);
+  updateDashboard({
+    load_percent: loadPct,
+    current_load_kw: demoLoad,
+    grid_capacity_kw: 100,
+    vehicles_connected: demoVehicles.length,
+    vehicles: demoVehicles,
+    last_decision: {
+      decision: {
+        assessment: 'Demo mode active. Ambulance at priority. Load nominal.',
+        risk_level: loadPct > 75 ? 'HIGH' : 'LOW',
+        alerts: [],
+      }
+    }
+  });
+}
+
+/* ── Update UI ── */
+function updateDashboard(d) {
+  const pct      = d.load_percent || 0;
+  const loadKw   = d.current_load_kw || 0;
+  const capKw    = d.grid_capacity_kw || 100;
+  const vehicles = d.vehicles || [];
+
+  // Metrics
+  const loadEl = document.getElementById('m-load');
+  loadEl.textContent = Math.round(pct) + '%';
+  loadEl.style.color = pct > 85 ? 'var(--danger)' : pct > 70 ? 'var(--warn)' : 'var(--accent)';
+
+  document.getElementById('m-load-kw').textContent =
+    loadKw.toFixed(1) + ' / ' + capKw + ' kW';
+  document.getElementById('m-vehicles').textContent = d.vehicles_connected || 0;
+  document.getElementById('m-headroom').textContent =
+    Math.max(0, Math.round(capKw * 0.8 - loadKw));
+  document.getElementById('m-headroom-sub').textContent = 'kW available (safe ceiling)';
+
+  // Chart
+  pushLoad(pct);
+
+  // AI decision
+  const dec = d.last_decision?.decision;
+  if (dec) {
+    const risk = dec.risk_level || 'LOW';
+    document.getElementById('ai-text').innerHTML =
+      (dec.assessment || 'Monitoring...') +
+      ` <span class="risk-badge risk-${risk}">${risk}</span>`;
+    document.getElementById('m-risk').textContent = risk;
+    document.getElementById('m-risk').style.color =
+      risk === 'LOW' ? 'var(--ok)' :
+      risk === 'MEDIUM' ? '#ffe500' :
+      risk === 'HIGH' ? 'var(--warn)' : 'var(--danger)';
+
+    // Alerts
+    const alertBox = document.getElementById('alerts-box');
+    alertBox.innerHTML = '';
+    (dec.alerts || []).forEach(a => {
+      const el = document.createElement('div');
+      el.className = 'alert-item';
+      el.textContent = a;
+      alertBox.appendChild(el);
+    });
+  }
+
+  // Vehicles
+  renderVehicles(vehicles);
+}
+
+function renderVehicles(vehicles) {
+  const list = document.getElementById('vehicle-list');
+  if (!vehicles.length) {
+    list.innerHTML = `<div style="color:var(--muted);font-family:var(--mono);font-size:12px;text-align:center;padding:20px 0;">No vehicles connected</div>`;
+    return;
+  }
+  list.innerHTML = vehicles.map(v => {
+    const pct  = Math.round(v.current_soc);
+    const tpct = Math.round(v.target_soc);
+    const fill = pct < 20 ? 'var(--danger)' : pct < 50 ? 'var(--warn)' : 'var(--ok)';
+    const isEmerg = v.user_tier === 'EMERGENCY';
+    return `
+    <div class="vehicle-card ${isEmerg ? 'emergency' : ''}">
+      <div class="vehicle-header">
+        <span class="vehicle-id">${v.vehicle_id}</span>
+        <span class="tier-badge tier-${v.user_tier}">${v.user_tier}</span>
+      </div>
+      <div class="soc-bar-wrap">
+        <div class="soc-label">
+          <span>Battery</span>
+          <span>${pct}% → ${tpct}%</span>
+        </div>
+        <div class="soc-bar">
+          <div class="soc-fill" style="width:${pct}%;background:${fill}"></div>
+        </div>
+      </div>
+      <div class="vehicle-meta">
+        <div>Charging <span>${(v.current_charge_kw || 0).toFixed(1)} kW</span></div>
+        <div>Status <span>${v.status}</span></div>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+/* ── Connect vehicle ── */
+async function connectVehicle() {
+  const body = {
+    vehicle_id:            document.getElementById('f-id').value.trim(),
+    current_soc:           parseFloat(document.getElementById('f-soc').value),
+    target_soc:            parseFloat(document.getElementById('f-target').value),
+    max_charge_kw:         parseFloat(document.getElementById('f-kw').value),
+    hours_until_departure: parseFloat(document.getElementById('f-hours').value),
+    user_tier:             document.getElementById('f-tier').value,
+  };
+  if (!body.vehicle_id) { showToast('Enter a Vehicle ID', 'warn'); return; }
+
+  try {
+    const r = await fetch(API + '/vehicle/connect', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify(body),
+    });
+    if (!r.ok) {
+      const e = await r.json();
+      showToast(e.detail || 'Error connecting', 'warn');
+      return;
+    }
+    showToast(`${body.vehicle_id} connected`, 'ok');
+    // auto-increment demo vehicle ID
+    const match = body.vehicle_id.match(/(\D+)(\d+)/);
+    if (match) {
+      document.getElementById('f-id').value =
+        match[1] + (parseInt(match[2]) + 1).toString().padStart(3,'0');
+    }
+  } catch {
+    // demo mode: just add locally
+    demoVehicles.push({
+      vehicle_id: body.vehicle_id,
+      user_tier:  body.user_tier,
+      current_soc: body.current_soc,
+      target_soc:  body.target_soc,
+      current_charge_kw: body.max_charge_kw,
+      status: 'charging',
+    });
+    showToast(`${body.vehicle_id} added (demo mode)`, 'ok');
+  }
+}
+
+/* ── Emergency override ── */
+async function triggerEmergency() {
+  const vid = document.getElementById('f-id').value.trim();
+  if (!vid) { showToast('Enter Vehicle ID first', 'warn'); return; }
+  try {
+    await fetch(API + '/emergency', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ vehicle_id: vid, reason: 'manual override from dashboard' }),
+    });
+  } catch {
+    const v = demoVehicles.find(x => x.vehicle_id === vid);
+    if (v) v.user_tier = 'EMERGENCY';
+  }
+  showToast(`EMERGENCY OVERRIDE — ${vid}`, 'warn');
+}
+
+/* ── Toast ── */
+function showToast(msg, type = 'ok') {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.className = `toast ${type} show`;
+  setTimeout(() => t.classList.remove('show'), 3000);
+}
+
+/* ── Poll ── */
+setInterval(fetchStatus, 4000);
+fetchStatus();
+</script>
+</body>
+</html>
